@@ -455,10 +455,58 @@ public class QardanHasanaRepository : IQardanHasanaRepository
         return count > 0;
     }
 
+    public async Task<List<int>> GetRejectedGuarantorMemberIds(int applicationId)
+    {
+        try
+        {
+            using var connection = _context.CreateConnection();
+            var sql = @"
+                SELECT DISTINCT performed_by_id 
+                FROM activity_logs 
+                WHERE entity_type = 'QardanHasana' 
+                  AND entity_id = @ApplicationId 
+                  AND action = 'QARDAN_HASANA_GUARANTOR_REJECTED'
+                  AND performed_by_id IS NOT NULL
+            ";
+            var ids = (await connection.QueryAsync<int>(sql, new { ApplicationId = applicationId })).ToList();
+
+            // Also check if current application is rejected with 'Rejected by Guarantor' and admin_approved_by is a guarantor
+            var appSql = @"
+                SELECT admin_approved_by AS AdminApprovedBy, rejection_reason AS RejectionReason 
+                FROM qardan_hasana 
+                WHERE id = @ApplicationId
+            ";
+            var app = await connection.QueryFirstOrDefaultAsync<dynamic>(appSql, new { ApplicationId = applicationId });
+            if (app != null)
+            {
+                string? reason = app.RejectionReason?.ToString();
+                if (!string.IsNullOrWhiteSpace(reason) &&
+                    reason.StartsWith("Rejected by Guarantor", StringComparison.OrdinalIgnoreCase) &&
+                    app.AdminApprovedBy != null)
+                {
+                    int rejectedById = Convert.ToInt32(app.AdminApprovedBy);
+                    if (rejectedById > 0 && !ids.Contains(rejectedById))
+                    {
+                        ids.Add(rejectedById);
+                    }
+                }
+            }
+
+            return ids;
+        }
+        catch
+        {
+            return new List<int>();
+        }
+    }
+
     public async Task UpdateApplication(int id, string applicantName, string? applicantOccupation,
         string applicantMobile, string? reason, decimal amountRequested,
         int captainMemberId, string captainName, string? captainMobile,
-        int guarantorMemberId, string guarantorName, string? guarantorMobile)
+        bool captainApproved, DateTime? captainApprovedAt,
+        int guarantorMemberId, string guarantorName, string? guarantorMobile,
+        bool guarantorApproved, DateTime? guarantorApprovedAt,
+        string status, string? rejectionReason)
     {
         var sql = @"
             UPDATE qardan_hasana SET
@@ -470,13 +518,15 @@ public class QardanHasanaRepository : IQardanHasanaRepository
                 captain_member_id = @CaptainMemberId,
                 captain_name = @CaptainName,
                 captain_mobile = @CaptainMobile,
-                captain_approved = 0,
-                captain_approved_at = NULL,
+                captain_approved = @CaptainApproved,
+                captain_approved_at = @CaptainApprovedAt,
                 guarantor_member_id = @GuarantorMemberId,
                 guarantor_name = @GuarantorName,
                 guarantor_mobile = @GuarantorMobile,
-                guarantor_approved = 0,
-                guarantor_approved_at = NULL,
+                guarantor_approved = @GuarantorApproved,
+                guarantor_approved_at = @GuarantorApprovedAt,
+                status = @Status,
+                rejection_reason = @RejectionReason,
                 updated_at = @Now
             WHERE id = @Id
         ";
@@ -493,9 +543,15 @@ public class QardanHasanaRepository : IQardanHasanaRepository
             CaptainMemberId = captainMemberId,
             CaptainName = captainName,
             CaptainMobile = captainMobile,
+            CaptainApproved = captainApproved ? 1 : 0,
+            CaptainApprovedAt = captainApprovedAt,
             GuarantorMemberId = guarantorMemberId,
             GuarantorName = guarantorName,
             GuarantorMobile = guarantorMobile,
+            GuarantorApproved = guarantorApproved ? 1 : 0,
+            GuarantorApprovedAt = guarantorApprovedAt,
+            Status = status,
+            RejectionReason = rejectionReason,
             Now = GetIstNow()
         });
     }

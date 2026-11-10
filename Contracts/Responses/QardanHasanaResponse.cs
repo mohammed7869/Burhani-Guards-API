@@ -56,6 +56,11 @@ public class QardanHasanaResponse
     public DateTime? AdminApprovedAt { get; set; }
     public string? RejectionReason { get; set; }
 
+    // Rejection & Editability Tracking
+    public List<int> RejectedGuarantorMemberIds { get; set; } = new();
+    public bool CanEdit { get; set; }
+    public string? EditDisabledReason { get; set; }
+
     // Timestamps
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

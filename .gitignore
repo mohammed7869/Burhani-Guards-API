@@ -339,3 +339,9 @@ publish_output/
 
 # Firebase credentials (NEVER commit)
 firebase-service-account.json
+
+# Build and deployment artifacts
+publish_live/
+*.zip
+staged_diff.txt
+BurhaniGuards-API-Publish/

@@ -34,10 +34,14 @@ public interface IQardanHasanaRepository
     Task GuarantorApprove(int id);
     Task<List<MemberBasicInfo>> GetResourceAdmins();
     Task<bool> HasActiveApplication(int memberId);
+    Task<List<int>> GetRejectedGuarantorMemberIds(int applicationId);
     Task UpdateApplication(int id, string applicantName, string? applicantOccupation,
         string applicantMobile, string? reason, decimal amountRequested,
         int captainMemberId, string captainName, string? captainMobile,
-        int guarantorMemberId, string guarantorName, string? guarantorMobile);
+        bool captainApproved, DateTime? captainApprovedAt,
+        int guarantorMemberId, string guarantorName, string? guarantorMobile,
+        bool guarantorApproved, DateTime? guarantorApprovedAt,
+        string status, string? rejectionReason);
 
     /// <summary>
     /// Get applications where the given member is a guarantor (Guarantor 1 or Guarantor 2)

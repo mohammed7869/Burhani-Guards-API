@@ -66,6 +66,7 @@ public static class ActivityAction
     public const string QardanHasanaGuarantor1Approved = "QARDAN_HASANA_GUARANTOR1_APPROVED";
     public const string QardanHasanaGuarantorApproved = "QARDAN_HASANA_GUARANTOR_APPROVED";
     public const string QardanHasanaGuarantorRejected = "QARDAN_HASANA_GUARANTOR_REJECTED";
+    public const string QardanHasanaGuarantorChanged = "QARDAN_HASANA_GUARANTOR_CHANGED";
     public const string QardanHasanaSanctioned = "QARDAN_HASANA_SANCTIONED";
     public const string QardanHasanaRejected = "QARDAN_HASANA_REJECTED";
     public const string QardanHasanaRepaymentRecorded = "QARDAN_HASANA_REPAYMENT_RECORDED";

@@ -511,7 +511,7 @@ public class QardanHasanaController : BaseController
     }
 
     /// <summary>
-    /// Applicant or Guarantor edits an application (only before guarantor approvals)
+    /// Applicant or Guarantor edits an application (only before both guarantor approvals)
     /// </summary>
     [HttpPut("{id:int}/edit")]
     public async Task<IActionResult> Update(int id, [FromBody] UpdateQardanHasanaRequest request)
@@ -521,7 +521,35 @@ public class QardanHasanaController : BaseController
 
         try
         {
+            var existingApp = await _service.GetById(id);
             var response = await _service.UpdateApplication(id, request, CurrentUser);
+
+            // Notify newly added guarantors if they haven't approved yet
+            try
+            {
+                var notifyGuarantors = new List<int>();
+                if (existingApp != null)
+                {
+                    if (existingApp.CaptainMemberId != response.CaptainMemberId && !response.CaptainApproved && response.CaptainMemberId > 0)
+                        notifyGuarantors.Add(response.CaptainMemberId);
+
+                    if (existingApp.GuarantorMemberId != response.GuarantorMemberId && !response.GuarantorApproved && response.GuarantorMemberId > 0)
+                        notifyGuarantors.Add(response.GuarantorMemberId);
+                }
+
+                if (notifyGuarantors.Any())
+                {
+                    var msg = $"{response.ApplicantName} added you as a guarantor for Qardan application {response.ApplicationNo}. Please review.";
+                    await _notificationService.SendToUsersAsync(
+                        notifyGuarantors.Distinct(),
+                        "Qardan Guarantor Request",
+                        msg,
+                        "qardan",
+                        response.Id.ToString());
+                }
+            }
+            catch { /* Ignore notification error */ }
+
             return Ok(response);
         }
         catch (Exception ex)

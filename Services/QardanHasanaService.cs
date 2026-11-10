@@ -152,7 +152,41 @@ public class QardanHasanaService : IQardanHasanaService
 
     public async Task<QardanHasanaResponse?> GetById(int id)
     {
-        return await _repository.GetById(id);
+        var application = await _repository.GetById(id);
+        if (application == null)
+            return null;
+
+        // Fetch rejected guarantor member IDs for this application
+        var rejectedGuarantorIds = await _repository.GetRejectedGuarantorMemberIds(id);
+        application.RejectedGuarantorMemberIds = rejectedGuarantorIds;
+
+        // Determine if editing is allowed
+        var isRejectedByGuarantor = application.Status == "rejected" &&
+            application.RejectionReason != null &&
+            application.RejectionReason.StartsWith("Rejected by Guarantor", StringComparison.OrdinalIgnoreCase);
+
+        if (application.Status == "sanctioned" || application.Status == "submitted_to_admin")
+        {
+            application.CanEdit = false;
+            application.EditDisabledReason = "Application is already submitted or sanctioned.";
+        }
+        else if (application.CaptainApproved && application.GuarantorApproved)
+        {
+            application.CanEdit = false;
+            application.EditDisabledReason = "Application is already approved by the guarantor.";
+        }
+        else if (application.Status == "rejected" && !isRejectedByGuarantor)
+        {
+            application.CanEdit = false;
+            application.EditDisabledReason = "Application was rejected by Admin.";
+        }
+        else
+        {
+            application.CanEdit = true;
+            application.EditDisabledReason = null;
+        }
+
+        return application;
     }
 
     public async Task<List<QardanHasanaListResponse>> GetAll(string? statusFilter = null)
@@ -515,13 +549,21 @@ public class QardanHasanaService : IQardanHasanaService
         if (!isApplicant && !isGuarantor1 && !isGuarantor2 && !isAdmin)
             throw new Exception("Only the applicant, assigned Guarantors, or Admin can edit this application.");
 
-        // Cannot edit if any guarantor has already approved (unless admin)
-        if (!isAdmin && (application.CaptainApproved || application.GuarantorApproved))
-            throw new Exception("This application has already been approved by a Guarantor and cannot be edited.");
+        // If both guarantors have already approved, editing is disabled
+        if (!isAdmin && application.CaptainApproved && application.GuarantorApproved)
+            throw new Exception("Application is already approved by the guarantor.");
 
-        // Cannot edit if status is not pending
-        if (application.Status != "pending")
+        // Cannot edit if already sanctioned or submitted to admin
+        if (application.Status == "sanctioned" || application.Status == "submitted_to_admin")
             throw new Exception("This application can no longer be edited.");
+
+        // If application was rejected, only allow editing if rejection was by a guarantor
+        var isRejectedByGuarantor = application.Status == "rejected" &&
+            application.RejectionReason != null &&
+            application.RejectionReason.StartsWith("Rejected by Guarantor", StringComparison.OrdinalIgnoreCase);
+
+        if (application.Status == "rejected" && !isRejectedByGuarantor && !isAdmin)
+            throw new Exception("This application was rejected by Admin and cannot be edited.");
 
         // Validate
         if (string.IsNullOrWhiteSpace(request.ApplicantName))
@@ -541,6 +583,62 @@ public class QardanHasanaService : IQardanHasanaService
 
         if (request.Guarantor1MemberId == request.GuarantorMemberId)
             throw new Exception("Guarantor 1 and Guarantor 2 cannot be the same person.");
+
+        // Fetch members who previously rejected this application
+        var rejectedGuarantorIds = await _repository.GetRejectedGuarantorMemberIds(id);
+
+        // Guarantor approval state preservation and validation
+        bool newCaptainApproved;
+        DateTime? newCaptainApprovedAt;
+        bool newGuarantorApproved;
+        DateTime? newGuarantorApprovedAt;
+
+        if (application.CaptainApproved)
+        {
+            // Guarantor 1 already approved: cannot change Guarantor 1
+            if (!isAdmin && request.Guarantor1MemberId != application.CaptainMemberId)
+                throw new Exception("Guarantor 1 has already approved this application and cannot be changed.");
+
+            newCaptainApproved = true;
+            newCaptainApprovedAt = application.CaptainApprovedAt;
+
+            // Guarantor 2 is being updated/kept
+            if (rejectedGuarantorIds.Contains(request.GuarantorMemberId))
+                throw new Exception("The selected Guarantor 2 has already rejected this application. Please select a different member.");
+
+            newGuarantorApproved = false;
+            newGuarantorApprovedAt = null;
+        }
+        else if (application.GuarantorApproved)
+        {
+            // Guarantor 2 already approved: cannot change Guarantor 2
+            if (!isAdmin && request.GuarantorMemberId != application.GuarantorMemberId)
+                throw new Exception("Guarantor 2 has already approved this application and cannot be changed.");
+
+            newGuarantorApproved = true;
+            newGuarantorApprovedAt = application.GuarantorApprovedAt;
+
+            // Guarantor 1 is being updated/kept
+            if (rejectedGuarantorIds.Contains(request.Guarantor1MemberId))
+                throw new Exception("The selected Guarantor 1 has already rejected this application. Please select a different member.");
+
+            newCaptainApproved = false;
+            newCaptainApprovedAt = null;
+        }
+        else
+        {
+            // Neither has approved
+            if (rejectedGuarantorIds.Contains(request.Guarantor1MemberId))
+                throw new Exception("The selected Guarantor 1 has already rejected this application. Please select a different member.");
+
+            if (rejectedGuarantorIds.Contains(request.GuarantorMemberId))
+                throw new Exception("The selected Guarantor 2 has already rejected this application. Please select a different member.");
+
+            newCaptainApproved = false;
+            newCaptainApprovedAt = null;
+            newGuarantorApproved = false;
+            newGuarantorApprovedAt = null;
+        }
 
         // Get guarantor member details
         var guarantor1Member = await _repository.GetMemberById(request.Guarantor1MemberId);
@@ -564,11 +662,24 @@ public class QardanHasanaService : IQardanHasanaService
         if (application.AmountRequested != request.AmountRequested)
             changes.Add($"Amount: ₹{application.AmountRequested:N0} → ₹{request.AmountRequested:N0}");
         if (application.CaptainMemberId != request.Guarantor1MemberId)
-            changes.Add($"Guarantor 1: {application.CaptainName} → {guarantor1Member.FullName}");
+        {
+            var wasRejected = rejectedGuarantorIds.Contains(application.CaptainMemberId);
+            changes.Add($"Guarantor 1: {application.CaptainName}{(wasRejected ? " (Previously Rejected)" : "")} → {guarantor1Member.FullName}");
+        }
         if (application.GuarantorMemberId != request.GuarantorMemberId)
-            changes.Add($"Guarantor 2: {application.GuarantorName} → {guarantor2Member.FullName}");
+        {
+            var wasRejected = rejectedGuarantorIds.Contains(application.GuarantorMemberId);
+            changes.Add($"Guarantor 2: {application.GuarantorName}{(wasRejected ? " (Previously Rejected)" : "")} → {guarantor2Member.FullName}");
+        }
+        if (application.Status == "rejected")
+        {
+            changes.Add("Status reset: rejected → pending (awaiting new guarantor approval)");
+        }
 
-        // Update the application (resets both guarantor approvals)
+        var guarantorChanged = (application.CaptainMemberId != request.Guarantor1MemberId) ||
+                               (application.GuarantorMemberId != request.GuarantorMemberId);
+
+        // Update the application in database
         await _repository.UpdateApplication(id,
             request.ApplicantName,
             request.ApplicantOccupation,
@@ -578,9 +689,15 @@ public class QardanHasanaService : IQardanHasanaService
             guarantor1Member.Id,
             guarantor1Member.FullName,
             guarantor1Member.Contact,
+            newCaptainApproved,
+            newCaptainApprovedAt,
             request.GuarantorMemberId,
             guarantor2Member.FullName,
-            guarantor2Member.Contact);
+            guarantor2Member.Contact,
+            newGuarantorApproved,
+            newGuarantorApprovedAt,
+            "pending",
+            null);
 
         // Determine editor info
         string editorName;
@@ -606,9 +723,9 @@ public class QardanHasanaService : IQardanHasanaService
             application.ApplicationNo, editorName, editorRole, currentUser.id, string.Join("; ", changes));
 
         // Activity Log
-        var activityAction = isAdmin
-            ? ActivityAction.QardanHasanaAdminEdited
-            : (isGuarantor1 || isGuarantor2 ? ActivityAction.QardanHasanaCaptainEdited : ActivityAction.QardanHasanaEdited);
+        var activityAction = guarantorChanged
+            ? ActivityAction.QardanHasanaGuarantorChanged
+            : (isAdmin ? ActivityAction.QardanHasanaAdminEdited : (isGuarantor1 || isGuarantor2 ? ActivityAction.QardanHasanaCaptainEdited : ActivityAction.QardanHasanaEdited));
 
         _ = Task.Run(async () =>
         {
