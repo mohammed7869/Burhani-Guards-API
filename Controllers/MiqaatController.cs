@@ -505,6 +505,10 @@ public class MiqaatController : BaseController
         {
             var members = await _miqaatService.GetApprovedMembersForAttendance(miqaatId, day);
             var windowInfo = _miqaatService.GetAttendanceWindowInfo(miqaatId, miqaat.FromDate, miqaat.TillDate, miqaat.MiqaatDays, day);
+            if (CurrentUser.roles == 7)
+            {
+                windowInfo = windowInfo with { IsOpen = true, IsExpired = false, IsUpcoming = false };
+            }
             return Ok(new { members, attendanceWindow = windowInfo });
         }
         catch (Exception ex)
@@ -530,6 +534,10 @@ public class MiqaatController : BaseController
             }
 
             var windowInfo = _miqaatService.GetAttendanceWindowInfo(miqaatId, miqaat.FromDate, miqaat.TillDate, miqaat.MiqaatDays, day);
+            if (CurrentUser.roles == 7)
+            {
+                windowInfo = windowInfo with { IsOpen = true, IsExpired = false, IsUpcoming = false };
+            }
             return Ok(windowInfo);
         }
         catch (Exception ex)

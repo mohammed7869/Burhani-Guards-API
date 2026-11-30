@@ -1,4 +1,5 @@
 using BurhaniGuards.Api.BusinessModel;
+using BurhaniGuards.Api.Constants;
 using BurhaniGuards.Api.Contracts.Requests;
 using BurhaniGuards.Api.Contracts.Responses;
 using BurhaniGuards.Api.Repositories;
@@ -1011,35 +1012,40 @@ public class MiqaatService : IMiqaatService
             throw new Exception($"Day must be between 1 and {miqaat.MiqaatDays}");
         }
 
-        // ── Attendance Time Window Validation (same as MarkAttendanceBatch) ──
-        var nowIst = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, IndiaTimeZone);
+        var currentUser = GetCurrentUser();
+        var isAdmin = currentUser?.roles == MemberRank.ResourceAdmin || currentUser?.roles == 7;
 
-        if (miqaat.MiqaatDays == 1)
+        // ── Attendance Time Window Validation (bypassed for Admin) ──
+        if (!isAdmin)
         {
-            var windowStart = miqaat.FromDate.Date;
-            var windowEnd = miqaat.TillDate.Date.AddDays(1).AddHours(24);
-            if (nowIst < windowStart || nowIst > windowEnd)
+            var nowIst = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, IndiaTimeZone);
+
+            if (miqaat.MiqaatDays == 1)
             {
-                var endDisplay = miqaat.TillDate.Date.AddDays(2).ToString("dd MMM yyyy hh:mm tt");
-                throw new Exception($"Attendance window closed. Marking can only be done from {miqaat.FromDate:dd MMM yyyy} until {endDisplay} (24 hours after miqaat ends).");
+                var windowStart = miqaat.FromDate.Date;
+                var windowEnd = miqaat.TillDate.Date.AddDays(1).AddHours(24);
+                if (nowIst < windowStart || nowIst > windowEnd)
+                {
+                    var endDisplay = miqaat.TillDate.Date.AddDays(2).ToString("dd MMM yyyy hh:mm tt");
+                    throw new Exception($"Attendance window closed. Marking can only be done from {miqaat.FromDate:dd MMM yyyy} until {endDisplay} (24 hours after miqaat ends).");
+                }
             }
-        }
-        else
-        {
-            var dayDate = miqaat.FromDate.Date.AddDays(day - 1);
-            var windowStart = dayDate;
-            var windowEnd = dayDate.AddHours(48);
-            if (nowIst < windowStart || nowIst > windowEnd)
+            else
             {
-                var endDisplay = dayDate.AddDays(2).ToString("dd MMM yyyy hh:mm tt");
-                throw new Exception($"Attendance window closed for Day {day} ({dayDate:dd MMM yyyy}). Marking can be done until {endDisplay} (24 hours after that day).");
+                var dayDate = miqaat.FromDate.Date.AddDays(day - 1);
+                var windowStart = dayDate;
+                var windowEnd = dayDate.AddHours(48);
+                if (nowIst < windowStart || nowIst > windowEnd)
+                {
+                    var endDisplay = dayDate.AddDays(2).ToString("dd MMM yyyy hh:mm tt");
+                    throw new Exception($"Attendance window closed for Day {day} ({dayDate:dd MMM yyyy}). Marking can be done until {endDisplay} (24 hours after that day).");
+                }
             }
         }
 
         await _miqaatMemberRepository.MarkAbsentBatch(miqaatId, day, memberIds);
 
         // Log activity
-        var currentUser = GetCurrentUser();
         var performerName = currentUser?.fullName ?? miqaat.CaptainName;
         var performerRole = currentUser?.roles == 7 ? "Admin" : "Captain";
         var performerId = currentUser?.id;
@@ -1313,37 +1319,40 @@ public class MiqaatService : IMiqaatService
             throw new Exception($"Day must be between 1 and {miqaat.MiqaatDays}");
         }
 
-        // ── Attendance Time Window Validation ────────────────────────────────
-        var nowIst = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, IndiaTimeZone);
+        var currentUser = GetCurrentUser();
+        var isAdmin = currentUser?.roles == MemberRank.ResourceAdmin || currentUser?.roles == 7;
 
-        if (miqaat.MiqaatDays == 1)
+        // ── Attendance Time Window Validation (bypassed for Admin) ───────────
+        if (!isAdmin)
         {
-            // Single-day miqaat: allowed from from_date until 24 hours after till_date
-            var windowStart = miqaat.FromDate.Date; // Start of from_date (00:00)
-            var windowEnd = miqaat.TillDate.Date.AddDays(1).AddHours(24); // 24 hours after till_date ends (i.e. till_date + 2 days at 00:00)
-            if (nowIst < windowStart || nowIst > windowEnd)
+            var nowIst = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, IndiaTimeZone);
+
+            if (miqaat.MiqaatDays == 1)
             {
-                var endDisplay = miqaat.TillDate.Date.AddDays(2).ToString("dd MMM yyyy hh:mm tt");
-                throw new Exception($"Attendance window closed. Attendance can only be marked from {miqaat.FromDate:dd MMM yyyy} until {endDisplay} (24 hours after miqaat ends).");
+                // Single-day miqaat: allowed from from_date until 24 hours after till_date
+                var windowStart = miqaat.FromDate.Date; // Start of from_date (00:00)
+                var windowEnd = miqaat.TillDate.Date.AddDays(1).AddHours(24); // 24 hours after till_date ends (i.e. till_date + 2 days at 00:00)
+                if (nowIst < windowStart || nowIst > windowEnd)
+                {
+                    var endDisplay = miqaat.TillDate.Date.AddDays(2).ToString("dd MMM yyyy hh:mm tt");
+                    throw new Exception($"Attendance window closed. Attendance can only be marked from {miqaat.FromDate:dd MMM yyyy} until {endDisplay} (24 hours after miqaat ends).");
+                }
             }
-        }
-        else
-        {
-            // Multi-day miqaat: each day can be marked from that day's date until 24 hours after that day
-            var dayDate = miqaat.FromDate.Date.AddDays(day - 1);
-            var windowStart = dayDate; // Start of that day (00:00)
-            var windowEnd = dayDate.AddHours(48); // 24 hours after that day ends (dayDate + 2 days at 00:00)
-            if (nowIst < windowStart || nowIst > windowEnd)
+            else
             {
-                var endDisplay = dayDate.AddDays(2).ToString("dd MMM yyyy hh:mm tt");
-                throw new Exception($"Attendance window closed for Day {day} ({dayDate:dd MMM yyyy}). Attendance can be marked until {endDisplay} (24 hours after that day).");
+                // Multi-day miqaat: each day can be marked from that day's date until 24 hours after that day
+                var dayDate = miqaat.FromDate.Date.AddDays(day - 1);
+                var windowStart = dayDate; // Start of that day (00:00)
+                var windowEnd = dayDate.AddHours(48); // 24 hours after that day ends (dayDate + 2 days at 00:00)
+                if (nowIst < windowStart || nowIst > windowEnd)
+                {
+                    var endDisplay = dayDate.AddDays(2).ToString("dd MMM yyyy hh:mm tt");
+                    throw new Exception($"Attendance window closed for Day {day} ({dayDate:dd MMM yyyy}). Attendance can be marked until {endDisplay} (24 hours after that day).");
+                }
             }
         }
 
         await _miqaatMemberRepository.MarkAttendanceBatch(miqaatId, day, memberIds);
-
-        // Capture current user before Task.Run
-        var currentUser = GetCurrentUser();
 
         // Log attendance marking - resolve member names and ITS IDs
         var performerName = currentUser?.fullName ?? miqaat.CaptainName;
