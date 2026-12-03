@@ -27,6 +27,7 @@ public interface IUserRepository
     Task<List<MemberModel>> GetHierarchyMembersByJamaatAsync(string jamaat);
     Task<MemberModel?> GetCaptainByFullNameAsync(string captainName);
     Task<MemberModel?> GetCaptainByJamaatAsync(string jamaat);
+    Task<List<int>> GetCaptainUserIdsByJamaatAsync(int jamaatId, string jamaat);
     Task ApproveMember(int id);
     Task<IEnumerable<int>> GetAllUserIdsAsync();
     Task<IEnumerable<int>> GetUserIdsByJamaatAsync(string jamaat);
@@ -903,6 +904,29 @@ public class UserRepository : IUserRepository
                 CreatedAt = row.CreatedAt as DateTime? ?? DateTime.UtcNow,
                 UpdatedAt = row.UpdatedAt as DateTime? ?? DateTime.UtcNow
             };
+        }
+    }
+
+    public async Task<List<int>> GetCaptainUserIdsByJamaatAsync(int jamaatId, string jamaat)
+    {
+        using (var connection = _context.CreateConnection())
+        {
+            var trimmedJamaat = jamaat?.Trim() ?? string.Empty;
+            var sql = @"
+                SELECT DISTINCT `id`
+                FROM `members`
+                WHERE ((@JamaatId > 0 AND `jamaat_id` = @JamaatId)
+                    OR (@Jamaat != '' AND UPPER(TRIM(`jamaat`)) = UPPER(@Jamaat)))
+                    AND (`roles` IN (2, 6) OR `rank` IN ('Captain', 'Major (Captain)'))
+                    AND `is_active` = 1
+            ";
+
+            var result = await connection.QueryAsync<int>(sql, new
+            {
+                JamaatId = jamaatId,
+                Jamaat = trimmedJamaat
+            });
+            return result.ToList();
         }
     }
 
