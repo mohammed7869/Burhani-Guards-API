@@ -78,12 +78,6 @@ public class QardanRepaymentReminderService : BackgroundService
         var notificationService = scope.ServiceProvider.GetRequiredService<INotificationService>();
 
         var adminIds = await userRepository.GetAdminUserIdsAsync();
-        if (adminIds.Count == 0)
-        {
-            _logger.LogDebug("No active admins found for Qardan repayment reminders.");
-            return 0;
-        }
-
         var sanctionedApps = await qardanRepository.GetAll("sanctioned");
         var todayIst = GetIstNow().Date;
         var sentCount = 0;
@@ -98,37 +92,10 @@ public class QardanRepaymentReminderService : BackgroundService
             var dueDate = app.NextInstallmentDate.Value.Date;
             var daysUntilDue = (dueDate - todayIst).Days;
 
-            string? reminderType;
-            string title;
-            string urgencyText;
-            DateTime sentDateKey;
-
-            if (daysUntilDue == 1)
-            {
-                reminderType = "before_1d";
-                title = $"Repayment Due Tomorrow — {app.ApplicationNo}";
-                urgencyText = "due tomorrow";
-                sentDateKey = todayIst;
-            }
-            else if (daysUntilDue == 0)
-            {
-                reminderType = "due_today";
-                title = $"Repayment Due Today — {app.ApplicationNo}";
-                urgencyText = "due today";
-                sentDateKey = todayIst;
-            }
-            else
-            {
+            if (daysUntilDue != 1 && daysUntilDue != 0)
                 continue;
-            }
 
             var instKey = app.NextInstallmentNumber ?? 0;
-            var claimed = await repaymentRepository.TryClaimReminderAsync(
-                app.Id, instKey, dueDate, reminderType, sentDateKey);
-
-            if (!claimed)
-                continue;
-
             var memberLabel = !string.IsNullOrWhiteSpace(app.ApplicantMemberName)
                 ? app.ApplicantMemberName
                 : app.ApplicantName;
@@ -137,32 +104,88 @@ public class QardanRepaymentReminderService : BackgroundService
                 ? $"Installment #{app.NextInstallmentNumber}/{app.NumberOfMonths}"
                 : "Pending installment";
 
-            var body = $"{memberLabel} (ITS: {app.ApplicantItsId}, Mob: {app.ApplicantMobile}, {app.ApplicantJamaat}) — " +
-                       $"{instLabel} of ₹{dueAmount:N0} is {urgencyText} ({dueDate:dd MMM yyyy}). " +
-                       $"Pending balance: ₹{app.RemainingAmount:N0}.";
-
-            try
+            // 1. Admin notification (1 day before & on due date)
+            if (adminIds.Count > 0)
             {
-                await notificationService.SendToUsersAsync(
-                    adminIds,
-                    title,
-                    body,
-                    "qardan",
-                    app.Id.ToString());
+                var reminderType = daysUntilDue == 1 ? "before_1d" : "due_today";
+                var title = daysUntilDue == 1
+                    ? $"Repayment Due Tomorrow — {app.ApplicationNo}"
+                    : $"Repayment Due Today — {app.ApplicationNo}";
+                var urgencyText = daysUntilDue == 1 ? "due tomorrow" : "due today";
 
-                sentCount++;
-                _logger.LogInformation(
-                    "Sent {ReminderType} repayment reminder for {AppNo} (Installment #{Inst}) to {AdminCount} admin(s).",
-                    reminderType, app.ApplicationNo, instKey, adminIds.Count);
+                var claimed = await repaymentRepository.TryClaimReminderAsync(
+                    app.Id, instKey, dueDate, reminderType, todayIst);
+
+                if (claimed)
+                {
+                    var body = $"{memberLabel} (ITS: {app.ApplicantItsId}, Mob: {app.ApplicantMobile}, {app.ApplicantJamaat}) — " +
+                               $"{instLabel} of ₹{dueAmount:N0} is {urgencyText} ({dueDate:dd MMM yyyy}). " +
+                               $"Pending balance: ₹{app.RemainingAmount:N0}.";
+
+                    try
+                    {
+                        await notificationService.SendToUsersAsync(
+                            adminIds,
+                            title,
+                            body,
+                            "qardan",
+                            app.Id.ToString());
+
+                        sentCount++;
+                        _logger.LogInformation(
+                            "Sent {ReminderType} repayment reminder for {AppNo} (Installment #{Inst}) to {AdminCount} admin(s).",
+                            reminderType, app.ApplicationNo, instKey, adminIds.Count);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex,
+                            "Failed to send {ReminderType} reminder for {AppNo}; releasing claim for retry.",
+                            reminderType, app.ApplicationNo);
+
+                        await repaymentRepository.ReleaseReminderClaimAsync(
+                            app.Id, instKey, reminderType, todayIst);
+                    }
+                }
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex,
-                    "Failed to send {ReminderType} reminder for {AppNo}; releasing claim for retry.",
-                    reminderType, app.ApplicationNo);
 
-                await repaymentRepository.ReleaseReminderClaimAsync(
-                    app.Id, instKey, reminderType, sentDateKey);
+            // 2. Applicant member notification (1 day before due date)
+            if (daysUntilDue == 1 && app.ApplicantMemberId > 0)
+            {
+                const string memberReminderType = "member_before_1d";
+                var memberClaimed = await repaymentRepository.TryClaimReminderAsync(
+                    app.Id, instKey, dueDate, memberReminderType, todayIst);
+
+                if (memberClaimed)
+                {
+                    var memberTitle = "Qardan Repayment Due Tomorrow";
+                    var memberBody = $"Salaam {memberLabel}, your Qardan Hasana ({app.ApplicationNo}) " +
+                                     $"{instLabel} of ₹{dueAmount:N0} is due tomorrow ({dueDate:dd MMM yyyy}). " +
+                                     $"Kindly arrange the repayment on time. Pending balance: ₹{app.RemainingAmount:N0}.";
+
+                    try
+                    {
+                        await notificationService.SendToUserAsync(
+                            app.ApplicantMemberId,
+                            memberTitle,
+                            memberBody,
+                            "qardan",
+                            app.Id.ToString());
+
+                        sentCount++;
+                        _logger.LogInformation(
+                            "Sent 1-day-before repayment reminder for {AppNo} (Installment #{Inst}) to applicant Member {MemberId}.",
+                            app.ApplicationNo, instKey, app.ApplicantMemberId);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex,
+                            "Failed to send 1-day-before reminder for {AppNo} to applicant Member {MemberId}; releasing claim for retry.",
+                            app.ApplicationNo, app.ApplicantMemberId);
+
+                        await repaymentRepository.ReleaseReminderClaimAsync(
+                            app.Id, instKey, memberReminderType, todayIst);
+                    }
+                }
             }
         }
 
