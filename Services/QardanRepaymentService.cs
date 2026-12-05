@@ -163,28 +163,82 @@ public class QardanRepaymentService : IQardanRepaymentService
     }
 
     /// <summary>
+    /// Computes paid / pending / next-installment state from schedule parameters and recorded totals.
+    /// Shared across repayment summary and list queries.
+    /// </summary>
+    public static (
+        decimal TotalPaid,
+        decimal RemainingAmount,
+        int InstallmentsCovered,
+        bool IsFullyPaid,
+        int? NextInstallmentNumber,
+        DateTime? NextInstallmentDate,
+        decimal? NextInstallmentAmount) ComputeScheduleState(
+        decimal? sanctionedAmount,
+        decimal? installmentAmount,
+        int? numberOfMonths,
+        DateTime? installmentDateFrom,
+        DateTime? installmentDateTo,
+        decimal totalPaid,
+        int paymentsCount)
+    {
+        var sanctioned = sanctionedAmount ?? 0m;
+        var instAmount = installmentAmount ?? 0m;
+        var months = numberOfMonths ?? 0;
+
+        var remaining = sanctioned - totalPaid;
+        if (remaining < 0) remaining = 0;
+
+        var isFullyPaid = sanctioned > 0 && totalPaid >= sanctioned - 0.01m;
+
+        var installmentsCovered = instAmount > 0
+            ? (int)Math.Floor(totalPaid / instAmount)
+            : paymentsCount;
+
+        int? nextInstallmentNumber = null;
+        DateTime? nextInstallmentDate = null;
+        decimal? nextInstallmentAmount = null;
+
+        if (!isFullyPaid && installmentDateFrom.HasValue && months > 0)
+        {
+            var nextNumber = installmentsCovered + 1;
+            if (nextNumber <= months)
+            {
+                nextInstallmentNumber = nextNumber;
+                nextInstallmentDate = installmentDateFrom.Value.AddMonths(nextNumber - 1);
+                var suggested = instAmount > 0 ? instAmount : remaining;
+                nextInstallmentAmount = Math.Min(suggested, remaining);
+            }
+            else
+            {
+                nextInstallmentNumber = null;
+                nextInstallmentDate = installmentDateTo;
+                nextInstallmentAmount = remaining;
+            }
+        }
+
+        return (totalPaid, remaining, installmentsCovered, isFullyPaid,
+            nextInstallmentNumber, nextInstallmentDate, nextInstallmentAmount);
+    }
+
+    /// <summary>
     /// Builds the paid / pending / next-installment summary from the application
     /// schedule and the recorded payments.
     /// </summary>
     private static QardanRepaymentSummaryResponse BuildSummary(
         QardanHasanaResponse application, List<QardanRepaymentResponse> repayments)
     {
-        var sanctioned = application.SanctionedAmount ?? 0m;
-        var installmentAmount = application.InstallmentAmount ?? 0m;
-        var numberOfMonths = application.NumberOfMonths ?? 0;
-
         var totalPaid = repayments.Sum(r => r.AmountPaid);
-        var remaining = sanctioned - totalPaid;
-        if (remaining < 0) remaining = 0;
+        var state = ComputeScheduleState(
+            application.SanctionedAmount,
+            application.InstallmentAmount,
+            application.NumberOfMonths,
+            application.InstallmentDateFrom,
+            application.InstallmentDateTo,
+            totalPaid,
+            repayments.Count);
 
-        var isFullyPaid = sanctioned > 0 && totalPaid >= sanctioned - 0.01m;
-
-        // How many full installments the total paid amount covers
-        var installmentsCovered = installmentAmount > 0
-            ? (int)Math.Floor(totalPaid / installmentAmount)
-            : repayments.Count;
-
-        var summary = new QardanRepaymentSummaryResponse
+        return new QardanRepaymentSummaryResponse
         {
             QardanHasanaId = application.Id,
             ApplicationNo = application.ApplicationNo,
@@ -194,34 +248,15 @@ public class QardanRepaymentService : IQardanRepaymentService
             NumberOfMonths = application.NumberOfMonths,
             InstallmentDateFrom = application.InstallmentDateFrom,
             InstallmentDateTo = application.InstallmentDateTo,
-            TotalPaid = totalPaid,
-            RemainingAmount = remaining,
+            TotalPaid = state.TotalPaid,
+            RemainingAmount = state.RemainingAmount,
             PaymentsCount = repayments.Count,
-            InstallmentsCovered = installmentsCovered,
-            IsFullyPaid = isFullyPaid,
+            InstallmentsCovered = state.InstallmentsCovered,
+            IsFullyPaid = state.IsFullyPaid,
+            NextInstallmentNumber = state.NextInstallmentNumber,
+            NextInstallmentDate = state.NextInstallmentDate,
+            NextInstallmentAmount = state.NextInstallmentAmount,
             Repayments = repayments
         };
-
-        // Compute next installment info when the loan is still outstanding
-        if (!isFullyPaid && application.InstallmentDateFrom.HasValue && numberOfMonths > 0)
-        {
-            var nextNumber = installmentsCovered + 1;
-            if (nextNumber <= numberOfMonths)
-            {
-                summary.NextInstallmentNumber = nextNumber;
-                summary.NextInstallmentDate = application.InstallmentDateFrom.Value.AddMonths(nextNumber - 1);
-                var suggested = installmentAmount > 0 ? installmentAmount : remaining;
-                summary.NextInstallmentAmount = Math.Min(suggested, remaining);
-            }
-            else
-            {
-                // Beyond the scheduled months but balance still remains
-                summary.NextInstallmentNumber = null;
-                summary.NextInstallmentDate = application.InstallmentDateTo;
-                summary.NextInstallmentAmount = remaining;
-            }
-        }
-
-        return summary;
     }
 }

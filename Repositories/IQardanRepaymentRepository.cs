@@ -12,4 +12,11 @@ public interface IQardanRepaymentRepository
     Task<List<QardanRepaymentResponse>> GetByQardanId(int qardanHasanaId);
     Task<QardanRepaymentResponse?> GetById(int id);
     Task Delete(int id);
+
+    Task<bool> TryClaimReminderAsync(
+        int qardanHasanaId, int installmentNumber, DateTime dueDate,
+        string reminderType, DateTime sentDate);
+
+    Task ReleaseReminderClaimAsync(
+        int qardanHasanaId, int installmentNumber, string reminderType, DateTime sentDate);
 }

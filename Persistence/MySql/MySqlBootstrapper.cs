@@ -393,6 +393,42 @@ public sealed class MySqlBootstrapper
         }
         catch { } // Column might already exist
 
+        // Create qardan_repayments table if missing
+        await dbConnection.ExecuteAsync("""
+            CREATE TABLE IF NOT EXISTS `qardan_repayments` (
+                `id` INT NOT NULL AUTO_INCREMENT,
+                `qardan_hasana_id` INT NOT NULL,
+                `installment_number` INT DEFAULT NULL,
+                `amount_paid` DECIMAL(10,2) NOT NULL,
+                `payment_date` DATE NOT NULL,
+                `payment_mode` VARCHAR(50) DEFAULT NULL,
+                `receipt_image_url` VARCHAR(500) DEFAULT NULL,
+                `notes` VARCHAR(500) DEFAULT NULL,
+                `recorded_by` INT DEFAULT NULL,
+                `recorded_by_name` VARCHAR(255) DEFAULT NULL,
+                `created_at` DATETIME NOT NULL,
+                `updated_at` DATETIME NOT NULL,
+                PRIMARY KEY (`id`),
+                KEY `idx_qardan_repayments_qardan_id` (`qardan_hasana_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
+
+        // Create qardan_repayment_reminders table for 1-day-before / due-day admin reminders
+        await dbConnection.ExecuteAsync("""
+            CREATE TABLE IF NOT EXISTS `qardan_repayment_reminders` (
+                `id` INT NOT NULL AUTO_INCREMENT,
+                `qardan_hasana_id` INT NOT NULL,
+                `installment_number` INT NOT NULL DEFAULT 0,
+                `due_date` DATE NOT NULL,
+                `reminder_type` VARCHAR(20) NOT NULL,
+                `sent_date` DATE NOT NULL,
+                `created_at` DATETIME NOT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uq_qardan_reminder` (`qardan_hasana_id`, `installment_number`, `reminder_type`, `sent_date`),
+                KEY `idx_qardan_reminders_qardan_id` (`qardan_hasana_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
+
         /*
         // Migration: Restore member enrollment statuses that were accidentally reset based on activity_logs
         try

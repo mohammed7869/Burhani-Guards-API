@@ -17,17 +17,20 @@ public class QardanHasanaController : BaseController
     private readonly IQardanRepaymentService _repaymentService;
     private readonly INotificationService _notificationService;
     private readonly IUserRepository _userRepository;
+    private readonly QardanRepaymentReminderService _reminderService;
 
     public QardanHasanaController(
         IQardanHasanaService service, 
         IQardanRepaymentService repaymentService,
         INotificationService notificationService,
-        IUserRepository userRepository)
+        IUserRepository userRepository,
+        QardanRepaymentReminderService reminderService)
     {
         _service = service;
         _repaymentService = repaymentService;
         _notificationService = notificationService;
         _userRepository = userRepository;
+        _reminderService = reminderService;
     }
 
     /// <summary>
@@ -659,6 +662,29 @@ public class QardanHasanaController : BaseController
         {
             await _repaymentService.DeleteRepayment(id, repaymentId, CurrentUser);
             return Ok(new { message = "Repayment deleted successfully" });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Manually trigger a check for due/upcoming Qardan repayment reminders (Resource Admin only).
+    /// </summary>
+    [HttpPost("check-repayment-reminders")]
+    public async Task<IActionResult> CheckRepaymentReminders()
+    {
+        if (CurrentUser == null)
+            return Unauthorized();
+
+        if (CurrentUser.roles != 7)
+            return Forbid("Only Resource Admin can trigger repayment reminder checks");
+
+        try
+        {
+            var sentCount = await _reminderService.CheckAndSendRemindersAsync(HttpContext.RequestAborted);
+            return Ok(new { message = $"Checked repayment reminders. Sent {sentCount} notification(s).", sentCount });
         }
         catch (Exception ex)
         {

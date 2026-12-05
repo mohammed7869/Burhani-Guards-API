@@ -74,16 +74,37 @@ public class QardanHasanaListResponse
     public int Id { get; set; }
     public string ApplicationNo { get; set; } = string.Empty;
     public int ApplicantMemberId { get; set; }
+    public string ApplicantItsId { get; set; } = string.Empty;
     public string ApplicantName { get; set; } = string.Empty;
+    public string? ApplicantMemberName { get; set; }
     public string ApplicantJamaat { get; set; } = string.Empty;
+    public string ApplicantMobile { get; set; } = string.Empty;
     public decimal AmountRequested { get; set; }
     public decimal? SanctionedAmount { get; set; }
     public string Status { get; set; } = string.Empty;
     public bool CaptainApproved { get; set; }
     public bool GuarantorApproved { get; set; }
     public int CaptainMemberId { get; set; }
+    public string CaptainName { get; set; } = string.Empty;
+    public string? CaptainMobile { get; set; }
     public int GuarantorMemberId { get; set; }
+    public string GuarantorName { get; set; } = string.Empty;
+    public string? GuarantorMobile { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    // Schedule & Repayment Tracking
+    public decimal? InstallmentAmount { get; set; }
+    public int? NumberOfMonths { get; set; }
+    public DateTime? InstallmentDateFrom { get; set; }
+    public DateTime? InstallmentDateTo { get; set; }
+    public decimal TotalPaid { get; set; }
+    public decimal RemainingAmount { get; set; }
+    public int PaymentsCount { get; set; }
+    public int InstallmentsCovered { get; set; }
+    public bool IsFullyPaid { get; set; }
+    public int? NextInstallmentNumber { get; set; }
+    public DateTime? NextInstallmentDate { get; set; }
+    public decimal? NextInstallmentAmount { get; set; }
 }
 
 /// <summary>

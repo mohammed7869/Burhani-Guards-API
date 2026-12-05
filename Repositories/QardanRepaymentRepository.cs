@@ -113,4 +113,54 @@ public class QardanRepaymentRepository : IQardanRepaymentRepository
         using var connection = _context.CreateConnection();
         await connection.ExecuteAsync(sql, new { Id = id });
     }
+
+    public async Task<bool> TryClaimReminderAsync(
+        int qardanHasanaId, int installmentNumber, DateTime dueDate,
+        string reminderType, DateTime sentDate)
+    {
+        const string sql = @"
+            INSERT IGNORE INTO qardan_repayment_reminders (
+                qardan_hasana_id, installment_number, due_date,
+                reminder_type, sent_date, created_at
+            ) VALUES (
+                @QardanHasanaId, @InstallmentNumber, @DueDate,
+                @ReminderType, @SentDate, @Now
+            );
+            SELECT ROW_COUNT();
+        ";
+
+        using var connection = _context.CreateConnection();
+        var affected = await connection.ExecuteScalarAsync<int>(sql, new
+        {
+            QardanHasanaId = qardanHasanaId,
+            InstallmentNumber = installmentNumber,
+            DueDate = dueDate.Date,
+            ReminderType = reminderType,
+            SentDate = sentDate.Date,
+            Now = GetIstNow()
+        });
+
+        return affected > 0;
+    }
+
+    public async Task ReleaseReminderClaimAsync(
+        int qardanHasanaId, int installmentNumber, string reminderType, DateTime sentDate)
+    {
+        const string sql = @"
+            DELETE FROM qardan_repayment_reminders
+            WHERE qardan_hasana_id = @QardanHasanaId
+              AND installment_number = @InstallmentNumber
+              AND reminder_type = @ReminderType
+              AND sent_date = @SentDate
+        ";
+
+        using var connection = _context.CreateConnection();
+        await connection.ExecuteAsync(sql, new
+        {
+            QardanHasanaId = qardanHasanaId,
+            InstallmentNumber = installmentNumber,
+            ReminderType = reminderType,
+            SentDate = sentDate.Date
+        });
+    }
 }

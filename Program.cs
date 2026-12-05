@@ -118,6 +118,8 @@ builder.Services.AddScoped<ISurveyService, SurveyService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IJamaatTransferService, JamaatTransferService>();
 builder.Services.AddSingleton<IFcmPushService, FcmPushService>();
+builder.Services.AddSingleton<QardanRepaymentReminderService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<QardanRepaymentReminderService>());
 
 // Register old services (for backward compatibility if needed)
 builder.Services.AddScoped<ICaptainAuthService, CaptainAuthService>();

@@ -141,117 +141,97 @@ public class QardanHasanaRepository : IQardanHasanaRepository
         return await connection.QueryFirstOrDefaultAsync<QardanHasanaResponse>(sql, new { Id = id });
     }
 
-    public async Task<List<QardanHasanaListResponse>> GetAll(string? statusFilter = null)
-    {
-        var sql = @"
+    private const string ListSelectSql = @"
             SELECT 
-                id AS Id,
-                application_no AS ApplicationNo,
-                applicant_member_id AS ApplicantMemberId,
-                applicant_name AS ApplicantName,
-                applicant_jamaat AS ApplicantJamaat,
-                amount_requested AS AmountRequested,
-                sanctioned_amount AS SanctionedAmount,
-                status AS Status,
-                captain_approved AS CaptainApproved,
-                COALESCE(guarantor_approved, 0) AS GuarantorApproved,
-                captain_member_id AS CaptainMemberId,
-                guarantor_member_id AS GuarantorMemberId,
-                created_at AS CreatedAt
-            FROM qardan_hasana
+                q.id AS Id,
+                q.application_no AS ApplicationNo,
+                q.applicant_member_id AS ApplicantMemberId,
+                q.applicant_its_id AS ApplicantItsId,
+                q.applicant_name AS ApplicantName,
+                am.full_name AS ApplicantMemberName,
+                q.applicant_jamaat AS ApplicantJamaat,
+                q.applicant_mobile AS ApplicantMobile,
+                q.amount_requested AS AmountRequested,
+                q.sanctioned_amount AS SanctionedAmount,
+                q.status AS Status,
+                q.captain_approved AS CaptainApproved,
+                COALESCE(q.guarantor_approved, 0) AS GuarantorApproved,
+                q.captain_member_id AS CaptainMemberId,
+                q.captain_name AS CaptainName,
+                q.captain_mobile AS CaptainMobile,
+                q.guarantor_member_id AS GuarantorMemberId,
+                q.guarantor_name AS GuarantorName,
+                q.guarantor_mobile AS GuarantorMobile,
+                q.created_at AS CreatedAt,
+                q.installment_amount AS InstallmentAmount,
+                q.number_of_months AS NumberOfMonths,
+                q.installment_date_from AS InstallmentDateFrom,
+                q.installment_date_to AS InstallmentDateTo,
+                COALESCE(rep.total_paid, 0) AS TotalPaid,
+                COALESCE(rep.payments_count, 0) AS PaymentsCount
+            FROM qardan_hasana q
+            LEFT JOIN members am ON am.id = q.applicant_member_id
+            LEFT JOIN (
+                SELECT qardan_hasana_id, COALESCE(SUM(amount_paid), 0) AS total_paid, COUNT(*) AS payments_count
+                FROM qardan_repayments
+                GROUP BY qardan_hasana_id
+            ) rep ON rep.qardan_hasana_id = q.id
         ";
 
-        if (!string.IsNullOrWhiteSpace(statusFilter))
+    private async Task<List<QardanHasanaListResponse>> QueryListAsync(string whereClause, object? parameters = null)
+    {
+        var sql = $"{ListSelectSql} {whereClause} ORDER BY q.created_at DESC";
+        using var connection = _context.CreateConnection();
+        var items = (await connection.QueryAsync<QardanHasanaListResponse>(sql, parameters)).ToList();
+
+        foreach (var item in items)
         {
-            sql += " WHERE status = @Status";
+            if (item.Status == "sanctioned")
+            {
+                var state = BurhaniGuards.Api.Services.QardanRepaymentService.ComputeScheduleState(
+                    item.SanctionedAmount,
+                    item.InstallmentAmount,
+                    item.NumberOfMonths,
+                    item.InstallmentDateFrom,
+                    item.InstallmentDateTo,
+                    item.TotalPaid,
+                    item.PaymentsCount);
+
+                item.RemainingAmount = state.RemainingAmount;
+                item.InstallmentsCovered = state.InstallmentsCovered;
+                item.IsFullyPaid = state.IsFullyPaid;
+                item.NextInstallmentNumber = state.NextInstallmentNumber;
+                item.NextInstallmentDate = state.NextInstallmentDate;
+                item.NextInstallmentAmount = state.NextInstallmentAmount;
+            }
         }
 
-        sql += " ORDER BY created_at DESC";
+        return items;
+    }
 
-        using var connection = _context.CreateConnection();
-        var result = await connection.QueryAsync<QardanHasanaListResponse>(sql, new { Status = statusFilter });
-        return result.ToList();
+    public async Task<List<QardanHasanaListResponse>> GetAll(string? statusFilter = null)
+    {
+        if (!string.IsNullOrWhiteSpace(statusFilter))
+            return await QueryListAsync("WHERE q.status = @Status", new { Status = statusFilter });
+
+        return await QueryListAsync(string.Empty);
     }
 
     public async Task<List<QardanHasanaListResponse>> GetByApplicantId(int memberId)
     {
-        var sql = @"
-            SELECT 
-                id AS Id,
-                application_no AS ApplicationNo,
-                applicant_member_id AS ApplicantMemberId,
-                applicant_name AS ApplicantName,
-                applicant_jamaat AS ApplicantJamaat,
-                amount_requested AS AmountRequested,
-                sanctioned_amount AS SanctionedAmount,
-                status AS Status,
-                captain_approved AS CaptainApproved,
-                COALESCE(guarantor_approved, 0) AS GuarantorApproved,
-                captain_member_id AS CaptainMemberId,
-                guarantor_member_id AS GuarantorMemberId,
-                created_at AS CreatedAt
-            FROM qardan_hasana
-            WHERE applicant_member_id = @MemberId
-            ORDER BY created_at DESC
-        ";
-
-        using var connection = _context.CreateConnection();
-        var result = await connection.QueryAsync<QardanHasanaListResponse>(sql, new { MemberId = memberId });
-        return result.ToList();
+        return await QueryListAsync("WHERE q.applicant_member_id = @MemberId", new { MemberId = memberId });
     }
 
     public async Task<List<QardanHasanaListResponse>> GetByJamaat(string jamaat)
     {
-        var sql = @"
-            SELECT 
-                id AS Id,
-                application_no AS ApplicationNo,
-                applicant_member_id AS ApplicantMemberId,
-                applicant_name AS ApplicantName,
-                applicant_jamaat AS ApplicantJamaat,
-                amount_requested AS AmountRequested,
-                sanctioned_amount AS SanctionedAmount,
-                status AS Status,
-                captain_approved AS CaptainApproved,
-                COALESCE(guarantor_approved, 0) AS GuarantorApproved,
-                captain_member_id AS CaptainMemberId,
-                guarantor_member_id AS GuarantorMemberId,
-                created_at AS CreatedAt
-            FROM qardan_hasana
-            WHERE applicant_jamaat = @Jamaat
-            ORDER BY created_at DESC
-        ";
-
-        using var connection = _context.CreateConnection();
-        var result = await connection.QueryAsync<QardanHasanaListResponse>(sql, new { Jamaat = jamaat });
-        return result.ToList();
+        return await QueryListAsync("WHERE q.applicant_jamaat = @Jamaat", new { Jamaat = jamaat });
     }
 
     public async Task<List<QardanHasanaListResponse>> GetByGuarantorId(int memberId)
     {
-        var sql = @"
-            SELECT 
-                id AS Id,
-                application_no AS ApplicationNo,
-                applicant_member_id AS ApplicantMemberId,
-                applicant_name AS ApplicantName,
-                applicant_jamaat AS ApplicantJamaat,
-                amount_requested AS AmountRequested,
-                sanctioned_amount AS SanctionedAmount,
-                status AS Status,
-                captain_approved AS CaptainApproved,
-                COALESCE(guarantor_approved, 0) AS GuarantorApproved,
-                captain_member_id AS CaptainMemberId,
-                guarantor_member_id AS GuarantorMemberId,
-                created_at AS CreatedAt
-            FROM qardan_hasana
-            WHERE captain_member_id = @MemberId OR guarantor_member_id = @MemberId
-            ORDER BY created_at DESC
-        ";
-
-        using var connection = _context.CreateConnection();
-        var result = await connection.QueryAsync<QardanHasanaListResponse>(sql, new { MemberId = memberId });
-        return result.ToList();
+        return await QueryListAsync(
+            "WHERE q.captain_member_id = @MemberId OR q.guarantor_member_id = @MemberId",
+            new { MemberId = memberId });
     }
 
     public async Task<int> GetNextApplicationCount()
