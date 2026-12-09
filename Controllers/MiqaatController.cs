@@ -43,10 +43,10 @@ public class MiqaatController : BaseController
             var notificationImage = await SaveNotificationImage(request.ImageFile);
             var response = await _miqaatService.Create(request, CurrentUser.fullName, notificationImage);
 
-            // Send notification to all members of the jamaat
+            // Send notification to all members of the jamaat and Resource Admins
             try
             {
-                await _sendMiqaatCreatedNotification(request, response.Id, notificationImage);
+                await _sendMiqaatCreatedNotification(request, response.Id, notificationImage, isAdminCreated: false, createdByName: CurrentUser.fullName);
             }
             catch { /* Don't fail miqaat creation if notification fails */ }
 
@@ -71,10 +71,10 @@ public class MiqaatController : BaseController
             var notificationImage = await SaveNotificationImage(request.ImageFile);
             var response = await _miqaatService.CreateByAdmin(request, CurrentUser.fullName, notificationImage);
 
-            // Send notification to all members of the target jamaat(s)
+            // Send notification to all members of the target jamaat(s) and Resource Admins
             try
             {
-                await _sendMiqaatCreatedNotification(request, response.Id, notificationImage);
+                await _sendMiqaatCreatedNotification(request, response.Id, notificationImage, isAdminCreated: true, createdByName: CurrentUser.fullName);
             }
             catch (Exception ex)
             { 
@@ -941,38 +941,85 @@ public class MiqaatController : BaseController
     }
 
     /// <summary>
-    /// Send miqaat creation notifications to all members of the target jamaat(s).
+    /// Send miqaat creation notifications to all members of the target jamaat(s) and to all Resource Admins.
     /// Handles comma-separated jamaats for International miqaats.
     /// </summary>
-    private async Task _sendMiqaatCreatedNotification(CreateMiqaatRequest request, long miqaatId, string? notificationImage = null)
+    private async Task _sendMiqaatCreatedNotification(
+        CreateMiqaatRequest request,
+        long miqaatId,
+        string? notificationImage = null,
+        bool isAdminCreated = false,
+        string? createdByName = null)
     {
         var miqaatType = request.MiqaatType ?? "Local";
         var title = $"New Miqaat: {request.MiqaatName}";
         var body = $"A new {miqaatType} miqaat '{request.MiqaatName}' has been created. Enroll now!";
 
-        // For International miqaats, Jamaat field is comma-separated
-        if (request.Jamaat.Contains(','))
+        // 1. Notify members of target Jamaat(s)
+        if (!string.IsNullOrWhiteSpace(request.Jamaat))
         {
-            var jamaats = request.Jamaat
-                .Split(',')
-                .Select(j => j.Trim())
-                .Where(j => !string.IsNullOrEmpty(j))
-                .ToList();
+            if (request.Jamaat.Contains(','))
+            {
+                var jamaats = request.Jamaat
+                    .Split(',')
+                    .Select(j => j.Trim())
+                    .Where(j => !string.IsNullOrEmpty(j))
+                    .ToList();
 
-            foreach (var jamaat in jamaats)
+                foreach (var jamaat in jamaats)
+                {
+                    try
+                    {
+                        await _notificationService.SendToJamaatAsync(
+                            jamaat, title, body, "miqaat", miqaatId.ToString(), notificationImage);
+                    }
+                    catch { /* Continue with other jamaats even if one fails */ }
+                }
+            }
+            else
             {
                 try
                 {
                     await _notificationService.SendToJamaatAsync(
-                        jamaat, title, body, "miqaat", miqaatId.ToString(), notificationImage);
+                        request.Jamaat, title, body, "miqaat", miqaatId.ToString(), notificationImage);
                 }
-                catch { /* Continue with other jamaats even if one fails */ }
+                catch { /* Continue to notify Resource Admins even if jamaat notification fails */ }
             }
         }
-        else
+
+        // 2. Notify all Resource Admins
+        try
         {
-            await _notificationService.SendToJamaatAsync(
-                request.Jamaat, title, body, "miqaat", miqaatId.ToString(), notificationImage);
+            var adminIds = (await _userRepo.GetAdminUserIdsAsync())
+                .Distinct()
+                .ToList();
+
+            if (adminIds.Count > 0)
+            {
+                var creator = string.IsNullOrWhiteSpace(createdByName) ? "Captain" : createdByName;
+                var jamaatInfo = string.IsNullOrWhiteSpace(request.Jamaat) ? "" : $" for {request.Jamaat}";
+                var dateRange = $"{request.FromDate:dd MMM yyyy} - {request.TillDate:dd MMM yyyy}";
+
+                var adminTitle = isAdminCreated
+                    ? $"New {miqaatType} Miqaat Created: {request.MiqaatName}"
+                    : $"New Miqaat Pending Approval: {request.MiqaatName}";
+
+                var adminBody = isAdminCreated
+                    ? $"{creator} created a new {miqaatType} miqaat '{request.MiqaatName}'{jamaatInfo} ({dateRange})."
+                    : $"{creator} created a new {miqaatType} miqaat '{request.MiqaatName}'{jamaatInfo} ({dateRange}) awaiting your approval.";
+
+                await _notificationService.SendToUsersAsync(
+                    adminIds,
+                    adminTitle,
+                    adminBody,
+                    "miqaat",
+                    miqaatId.ToString(),
+                    notificationImage);
+            }
+        }
+        catch (Exception ex)
+        {
+            BurhaniGuards.Api.FileLogger.Log($"Admin miqaat creation notification failed for Miqaat {miqaatId}: {ex}");
         }
     }
 
