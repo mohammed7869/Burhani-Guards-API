@@ -12,6 +12,8 @@ public class QardanRepaymentReminderService : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<QardanRepaymentReminderService> _logger;
     private static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan DaytimeStartIst = TimeSpan.FromHours(10); // 10:00 AM IST
+    private static readonly TimeSpan DaytimeEndIst = TimeSpan.FromHours(21);   // 9:00 PM IST
 
     public QardanRepaymentReminderService(
         IServiceScopeFactory scopeFactory,
@@ -51,7 +53,17 @@ public class QardanRepaymentReminderService : BackgroundService
         {
             try
             {
-                await CheckAndSendRemindersAsync(stoppingToken);
+                var istNow = GetIstNow();
+                if (IsWithinDaytimeWindow(istNow))
+                {
+                    await CheckAndSendRemindersAsync(stoppingToken);
+                }
+                else
+                {
+                    _logger.LogDebug(
+                        "Skipping automatic Qardan repayment reminder check at {IstTime:HH:mm} IST (runs only between 10:00 and 21:00 IST).",
+                        istNow);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -68,6 +80,9 @@ public class QardanRepaymentReminderService : BackgroundService
             }
         }
     }
+
+    private static bool IsWithinDaytimeWindow(DateTime istNow) =>
+        istNow.TimeOfDay >= DaytimeStartIst && istNow.TimeOfDay < DaytimeEndIst;
 
     public async Task<int> CheckAndSendRemindersAsync(CancellationToken cancellationToken = default)
     {
