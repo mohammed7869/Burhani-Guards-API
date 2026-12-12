@@ -429,6 +429,54 @@ public sealed class MySqlBootstrapper
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """);
 
+        // Create medical_assistance table
+        await dbConnection.ExecuteAsync("""
+            CREATE TABLE IF NOT EXISTS `medical_assistance` (
+                `id` INT NOT NULL AUTO_INCREMENT,
+                `application_no` VARCHAR(50) NOT NULL UNIQUE,
+                `applicant_member_id` INT NOT NULL,
+                `applicant_its_id` VARCHAR(50) NOT NULL,
+                `applicant_name` VARCHAR(255) NOT NULL,
+                `applicant_jamaat` VARCHAR(255) NOT NULL,
+                `applicant_jamaat_id` INT NULL,
+                `applicant_mobile` VARCHAR(50) NULL,
+                `applicant_photo_url` VARCHAR(500) NULL,
+                `application_date` DATE NOT NULL,
+                `patient_name` VARCHAR(255) NOT NULL,
+                `patient_age` INT NOT NULL,
+                `aadhaar_no` VARCHAR(20) NOT NULL,
+                `address` TEXT NOT NULL,
+                `occupation` VARCHAR(50) NOT NULL,
+                `house_type` VARCHAR(50) NOT NULL,
+                `shop_name` VARCHAR(255) NULL,
+                `monthly_rent` DECIMAL(12,2) NULL,
+                `family_members` INT NOT NULL,
+                `earning_members` INT NOT NULL,
+                `family_income` DECIMAL(12,2) NOT NULL,
+                `total_expenses` DECIMAL(12,2) NOT NULL,
+                `self_contribution` DECIMAL(12,2) NOT NULL,
+                `applied_other_society` TINYINT(1) NOT NULL DEFAULT 0,
+                `opinion_by` VARCHAR(255) NULL,
+                `medical_condition` TEXT NOT NULL,
+                `estimated_expenses` DECIMAL(12,2) NOT NULL,
+                `remarks` TEXT NULL,
+                `terms_accepted` TINYINT(1) NOT NULL DEFAULT 1,
+                `status` VARCHAR(50) NOT NULL DEFAULT 'pending',
+                `approved_amount` DECIMAL(12,2) NULL,
+                `rejection_reason` TEXT NULL,
+                `submitted_by_member_id` INT NOT NULL,
+                `submitted_by_role` VARCHAR(50) NOT NULL DEFAULT 'Member',
+                `reviewed_by` INT NULL,
+                `reviewed_at` DATETIME NULL,
+                `created_at` DATETIME NOT NULL,
+                `updated_at` DATETIME NOT NULL,
+                PRIMARY KEY (`id`),
+                INDEX `IX_medical_assistance_applicant_member_id` (`applicant_member_id`),
+                INDEX `IX_medical_assistance_jamaat` (`applicant_jamaat`),
+                INDEX `IX_medical_assistance_status` (`status`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """);
+
         /*
         // Migration: Restore member enrollment statuses that were accidentally reset based on activity_logs
         try

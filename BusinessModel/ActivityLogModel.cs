@@ -71,6 +71,12 @@ public static class ActivityAction
     public const string QardanHasanaRejected = "QARDAN_HASANA_REJECTED";
     public const string QardanHasanaRepaymentRecorded = "QARDAN_HASANA_REPAYMENT_RECORDED";
     public const string QardanHasanaRepaymentDeleted = "QARDAN_HASANA_REPAYMENT_DELETED";
+
+    // Medical Assistance
+    public const string MedicalAssistanceSubmitted = "MEDICAL_ASSISTANCE_SUBMITTED";
+    public const string MedicalAssistanceReviewUpdated = "MEDICAL_ASSISTANCE_REVIEW_UPDATED";
+    public const string MedicalAssistanceApproved = "MEDICAL_ASSISTANCE_APPROVED";
+    public const string MedicalAssistanceRejected = "MEDICAL_ASSISTANCE_REJECTED";
 }
 
 /// <summary>
@@ -83,4 +89,5 @@ public static class ActivityEntityType
     public const string Member = "Member";
     public const string Survey = "Survey";
     public const string QardanHasana = "QardanHasana";
+    public const string MedicalAssistance = "MedicalAssistance";
 }
